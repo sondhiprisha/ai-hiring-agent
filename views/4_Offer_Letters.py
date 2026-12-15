@@ -11,7 +11,7 @@ from core import config, db, ui, workflow
 ui.setup_page("Offer Letters", "✉️")
 ui.page_header("Offer Letters",
                "Generate a PDF offer letter for each selected candidate, review it, and send it.",
-               step="Step 4 of 4")
+               step=4)
 if not ui.db_ok():
     st.stop()
 job = ui.job_selector()
@@ -19,7 +19,7 @@ if not job:
     st.stop()
 
 selected = db.list_candidates(job["id"], ["selected"])
-ui.section("Selected after interview", len(selected))
+ui.section("Selected after interview", len(selected), subtitle="Enter the offer terms, review the PDF, then send it.")
 if not selected:
     ui.empty_state("No selected candidates yet. Mark candidates as Selected on the Interviews page.")
 
@@ -56,13 +56,13 @@ for c in selected:
                                key=f"dl_{c['id']}", width="stretch")
             if not c.get("email"):
                 st.error("No email on file for this candidate.")
-            elif d2.button(f"Send offer to {c['email']}", key=f"send_{c['id']}", type="primary",
+            elif d2.button(f"Send offer to {(c.get('name') or 'candidate').split()[0]}", key=f"send_{c['id']}", type="primary", help=f"Emails the PDF to {c['email']}",
                            icon=":material/send:", width="stretch"):
                 ui.run_step(workflow.send_offer, c["id"])
         ui.workflow_history(c["id"])
 
 offered = db.list_candidates(job["id"], ["offered"])
-ui.section("Offers sent", len(offered))
+ui.section("Offers sent", len(offered), subtitle="Offer letters already emailed to candidates.")
 if not offered:
     ui.empty_state("No offers sent yet.")
 else:

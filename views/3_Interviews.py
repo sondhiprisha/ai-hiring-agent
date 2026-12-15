@@ -9,7 +9,7 @@ from core import db, ui, workflow
 ui.setup_page("Interviews", "📅")
 ui.page_header("Interviews",
                "Schedule interviews, generate tailored questions, and record the outcome.",
-               step="Step 3 of 4")
+               step=3)
 if not ui.db_ok():
     st.stop()
 job = ui.job_selector()
@@ -18,7 +18,7 @@ if not job:
 
 # ---------------- Step 6: schedule approved candidates ----------------
 approved = db.list_candidates(job["id"], ["approved"])
-ui.section("Approved, not yet scheduled", len(approved))
+ui.section("Approved, not yet scheduled", len(approved), subtitle="Pick a slot; the invite goes out with a calendar file and questions are generated automatically.")
 if not approved:
     ui.empty_state("No one is waiting to be scheduled. Approve candidates on the HR Review page first.")
 for c in approved:
@@ -47,7 +47,7 @@ for c in approved:
 
 # ---------------- Step 7: questions + outcome ----------------
 scheduled = db.list_candidates(job["id"], ["interview_scheduled"])
-ui.section("Scheduled", len(scheduled))
+ui.section("Scheduled", len(scheduled), subtitle="Review the AI questions, then record the interview outcome.")
 if not scheduled:
     ui.empty_state("No interviews scheduled yet.")
 for c in scheduled:
@@ -55,13 +55,13 @@ for c in scheduled:
     with ui.card(f"iv_{c['id']}"):
         ui.candidate_card(c)
         if iv:
-            m1, m2, m3, m4 = st.columns(4)
-            m1.markdown(f"**:material/event: When**  \n{iv['scheduled_at']:%a %d %b %Y, %I:%M %p}")
-            m2.markdown(f"**:material/schedule: Duration**  \n{iv['duration_min']} min · {iv['mode']}")
-            m3.markdown(f"**:material/person: Interviewer**  \n{iv['interviewer'] or '-'}")
-            m4.markdown(f"**:material/mail: Invite**  \n{'Sent' if iv['invite_sent'] else 'Not sent'}")
-            if iv.get("location"):
-                st.caption(f"Where / link: {iv['location']}")
+            ui.info_tiles([
+                ("calendar", "When", f"{iv['scheduled_at']:%a %d %b, %I:%M %p}"),
+                ("clock", "Duration", f"{iv['duration_min']} min · {iv['mode']}"),
+                ("user", "Interviewer", iv["interviewer"] or "-"),
+                ("mail", "Invite", "Emailed" if iv["invite_sent"] else "Not sent"),
+                ("link", "Where / link", iv["location"] or "-"),
+            ])
             qs = iv.get("questions") or []
             label = "Regenerate questions" if qs else "Generate interview questions"
             if st.button(label, key=f"q_{c['id']}", icon=":material/auto_awesome:"):

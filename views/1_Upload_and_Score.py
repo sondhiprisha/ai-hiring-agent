@@ -7,13 +7,13 @@ from core import config, db, extractor, pipeline, ui
 ui.setup_page("Upload & Score", "📄")
 ui.page_header("Upload & Score",
                "Add a job description, upload resumes, and let AI score, rank and shortlist them.",
-               step="Step 1 of 4")
+               step=1)
 if not ui.db_ok():
     st.stop()
 
 # ---------------- Step A: the job opening (JD) ----------------
 has_jobs = bool(db.list_jobs())
-ui.section("1. Job opening")
+ui.section("1. Job opening", subtitle="Resumes are scored against this job description.")
 with st.expander("Create a new job opening", expanded=not has_jobs, icon=":material/add_circle:"):
     with st.form("new_job", clear_on_submit=True):
         title = st.text_input("Job title", placeholder="e.g. Python Developer")
@@ -37,13 +37,16 @@ with st.expander("Create a new job opening", expanded=not has_jobs, icon=":mater
 
 job = ui.job_selector()
 if job:
-    with st.expander(f"Current job: {job['title']} (shortlist top {job['top_n']})",
-                     icon=":material/description:"):
-        st.text(job["description"])
+    counts = db.pipeline_counts(job["id"])
+    with ui.card("job"):
+        ui.job_card(job, sum(counts.values()), counts.get("shortlisted", 0))
+        with st.expander("Full job description", icon=":material/description:"):
+            st.text(job["description"])
     st.caption("Switch between job openings from the sidebar.")
 
 # ---------------- Step B: upload resumes ----------------
-ui.section("2. Upload resumes")
+ui.section("2. Upload resumes",
+           subtitle="Drop in PDF resumes: 1 or 100+ at once. Each one is read, scored and ranked.")
 if not job:
     ui.empty_state("Create a job opening above first. Resumes are scored against its job "
                    "description.")
@@ -62,8 +65,7 @@ batch = st.session_state.setdefault("upload_batch", 0)
 up_col, n_col = st.columns([3, 1])
 with up_col:
     files = st.file_uploader(
-        f"Upload PDF resumes for {job['title']}: select or drag in as many as you need "
-        f"(100+ at once is fine)",
+        f"Resumes for {job['title']} (PDF)",
         type=["pdf"], accept_multiple_files=True, key=f"resumes_{job['id']}_{batch}")
 with n_col:
     top_n_key = f"top_n_{job['id']}"
@@ -109,7 +111,8 @@ if not cands:
     ui.empty_state("No resumes uploaded for this job yet. Upload some PDFs above to get started.")
     st.stop()
 
-ui.section("Ranking", len(cands))
+ui.section("3. Ranking", len(cands), subtitle="Everyone scored for this job, best first. "
+           "The top N are shortlisted for HR review.")
 c1, c2, _ = st.columns([1, 1.4, 3])
 if c1.button("Re-rank", icon=":material/sort:"):
     pipeline.rerank(job["id"])
@@ -141,7 +144,7 @@ st.dataframe(
 
 st.caption(f"The top {job['top_n']} candidates are marked Shortlisted. "
            "Go to **HR Review** to approve or reject them.")
-ui.section("Candidate profiles")
+ui.section("Candidate profiles", subtitle="Score, reasons and skills for each candidate.")
 PAGE = 20
 pages = max(1, -(-len(cands) // PAGE))
 page = 1

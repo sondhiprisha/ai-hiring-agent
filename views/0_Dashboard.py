@@ -18,16 +18,20 @@ if job:
     counts = db.pipeline_counts(job["id"])
     total = sum(counts.values())
     past = lambda *s: sum(counts.get(x, 0) for x in s)  # noqa: E731
-    ui.section(f"{job['title']}: hiring funnel")
+    ui.section(f"{job['title']}: hiring funnel",
+               subtitle="How far candidates for this job have progressed.")
+    shortlisted = past("shortlisted", "approved", "interview_scheduled", "selected",
+                       "not_selected", "offered")
+    approved = past("approved", "interview_scheduled", "selected", "not_selected", "offered")
+    selected = past("selected", "offered")
+    pct = lambda n, of: f"{(n / of * 100):.0f}% of {'candidates' if of == total else 'shortlist'}"         if of else None  # noqa: E731
     ui.stat_cards([
-        ("Candidates", total, "#98A2B3"),
-        ("Shortlisted", past("shortlisted", "approved", "interview_scheduled", "selected",
-                             "not_selected", "offered"), "#6366F1"),
-        ("Approved by HR", past("approved", "interview_scheduled", "selected", "not_selected",
-                                "offered"), "#12B76A"),
-        ("Interviewing", past("interview_scheduled"), "#06AED4"),
-        ("Selected", past("selected", "offered"), "#7A5AF8"),
-        ("Offers sent", past("offered"), "#039855"),
+        ("Candidates", total, "#667085", "users", "resumes scored"),
+        ("Shortlisted", shortlisted, "#6366F1", "star", pct(shortlisted, total)),
+        ("Approved by HR", approved, "#12B76A", "check", pct(approved, shortlisted)),
+        ("Interviewing", past("interview_scheduled"), "#06AED4", "mic", "scheduled now"),
+        ("Selected", selected, "#7A5AF8", "award", pct(selected, shortlisted)),
+        ("Offers sent", past("offered"), "#039855", "send", "emailed to candidates"),
     ])
     issues = past("rejected", "not_selected", "score_failed", "extraction_failed")
     if issues:
@@ -37,7 +41,7 @@ else:
     ui.empty_state("No job openings yet. Create your first one on the Upload & Score page.")
 
 # ---------------- How it works ----------------
-ui.section("How it works")
+ui.section("How it works", subtitle="Four steps from job description to signed offer.")
 stages = [
     ("1", "Upload & Score", "Paste the job description, upload PDF resumes. AI scores each one "
      "and shortlists the top N.", "views/1_Upload_and_Score.py"),
@@ -56,9 +60,9 @@ for col, (num, title, desc, page) in zip(cols, stages):
         st.page_link(page, label=f"Open {title}", icon=":material/arrow_forward:")
 
 # ---------------- The AI workflow (drawn from the real LangGraph graphs) ----------------
-ui.section("AI workflow (LangGraph)")
-st.caption("Generated from the compiled graphs in core/graphs/. Purple steps run automatically; "
-           "amber steps pause the workflow until HR acts. Dashed arrows are decisions.")
+ui.section("AI workflow (LangGraph)",
+           subtitle="Drawn from the real graphs in core/graphs/. Purple steps run automatically, "
+                    "amber steps pause until HR acts, dashed arrows are decisions.")
 from core import workflow  # noqa: E402
 from core.graphs.screening import screening_graph  # noqa: E402
 

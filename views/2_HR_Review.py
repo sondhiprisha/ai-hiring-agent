@@ -5,7 +5,7 @@ from core import db, ui, workflow
 
 ui.setup_page("HR Review", "✅")
 ui.page_header("HR Review", "Review each shortlisted candidate and approve or reject them.",
-               step="Step 2 of 4")
+               step=2)
 if not ui.db_ok():
     st.stop()
 job = ui.job_selector()
@@ -25,7 +25,7 @@ if not cands:
 pending = [c for c in cands if c["status"] in ("shortlisted", "scored")]
 decided = [c for c in cands if c["status"] in ("approved", "rejected")]
 
-ui.section("Pending decision", len(pending))
+ui.section("Pending decision", len(pending), subtitle="Approve to move a candidate to interviews, or reject with a note.")
 if not pending:
     ui.empty_state("All caught up: no candidates are waiting for a decision.")
 for c in pending:
@@ -41,7 +41,7 @@ for c in pending:
         if r.button("Reject", key=f"rj_{c['id']}", icon=":material/close:", width="stretch"):
             ui.run_step(workflow.hr_decision, c["id"], "rejected", note or None)
 
-ui.section("Decided", len(decided))
+ui.section("Decided", len(decided), subtitle="Already approved or rejected. Undo puts them back in review.")
 for c in decided:
     with st.expander(ui.candidate_header(c)):
         ui.candidate_card(c)
