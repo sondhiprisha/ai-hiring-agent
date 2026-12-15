@@ -1,5 +1,5 @@
 """
-Whiteboard step 3: Score each resume (DeepSeek AI).
+Whiteboard step 3: Score each resume (LLM via LangChain: Claude or DeepSeek).
 
 The model gets the JD + one resume and must return strict JSON with a 0-100
 score and its reasons. HR sees the reasons, not just a number: an unexplained
@@ -8,6 +8,7 @@ AI score is not something HR should approve/reject on.
 import re
 
 from core import config, extractor, llm
+from core.schemas import ResumeScore
 
 SYSTEM_PROMPT = """You are an expert technical recruiter screening resumes against a job description.
 Score fairly and consistently using ONLY job-relevant evidence in the resume.
@@ -38,7 +39,8 @@ def score_resume(jd_text: str, resume_text: str) -> dict:
         result = offline_score(jd_text, resume_text)
     else:
         user = f"JOB DESCRIPTION:\n{jd_text}\n\n---\nRESUME:\n{resume_text}"
-        result = llm.chat_json(SYSTEM_PROMPT, user)
+        chain = llm.structured_chain(SYSTEM_PROMPT, ResumeScore)  # LangChain runnable
+        result = chain.invoke({"input": user}).model_dump()
     return normalise(result, resume_text)
 
 

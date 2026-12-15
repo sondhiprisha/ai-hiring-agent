@@ -1,10 +1,11 @@
 """
-Whiteboard step 7: Generate interview questions (DeepSeek AI).
+Whiteboard step 7: Generate interview questions (LLM via LangChain).
 
 Questions are tailored to THIS candidate: they probe the JD skills the
 candidate claims (to verify) and the ones they are missing (to check gaps).
 """
 from core import config, llm
+from core.schemas import QuestionSet
 
 SYSTEM_PROMPT = """You are a senior interviewer. Write interview questions for one candidate.
 Return ONLY JSON: {"questions": [{"category": string, "question": string, "what_to_look_for": string}]}
@@ -26,13 +27,13 @@ def generate_questions(jd_text: str, candidate: dict) -> list[dict]:
         f"Screening summary: {candidate.get('summary')}\n\n"
         f"RESUME:\n{(candidate.get('resume_text') or '')[: config.MAX_RESUME_CHARS]}"
     )
-    data = llm.chat_json(SYSTEM_PROMPT, user, temperature=0.4)
-    qs = data.get("questions") or []
+    chain = llm.structured_chain(SYSTEM_PROMPT, QuestionSet, temperature=0.4)
+    result: QuestionSet = chain.invoke({"input": user})
     return [
-        {"category": str(q.get("category", "General")),
-         "question": str(q.get("question", "")).strip(),
-         "what_to_look_for": str(q.get("what_to_look_for", "")).strip()}
-        for q in qs if isinstance(q, dict) and q.get("question")
+        {"category": q.category or "General",
+         "question": q.question.strip(),
+         "what_to_look_for": q.what_to_look_for.strip()}
+        for q in result.questions if q.question.strip()
     ]
 
 

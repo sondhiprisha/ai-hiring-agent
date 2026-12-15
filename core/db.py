@@ -161,6 +161,11 @@ def get_job(job_id: int):
         return cur.fetchone()
 
 
+def update_job_top_n(job_id: int, top_n: int):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE jobs SET top_n = %s WHERE id = %s", (top_n, job_id))
+
+
 # ---------------- candidates ----------------
 def insert_candidate(job_id: int, file_name: str, resume_text: str, result: dict | None,
                      status: str = "scored") -> int:

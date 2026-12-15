@@ -49,15 +49,34 @@ if not job:
                    "description.")
     st.stop()
 
+def _set_top_n(job_id: int, key: str):
+    """Save the new shortlist size and re-rank right away (HR decisions are kept)."""
+    n = int(st.session_state[key])
+    db.update_job_top_n(job_id, n)
+    pipeline.rerank(job_id)
+    st.toast(f"Shortlist set to top {n}. Ranking updated.", icon=":material/check_circle:")
+
+
 # A fresh key after each batch clears the uploader, so the same files aren't resubmitted.
 batch = st.session_state.setdefault("upload_batch", 0)
-files = st.file_uploader(
-    f"Upload PDF resumes for {job['title']}: select or drag in as many as you need "
-    f"(100+ at once is fine)",
-    type=["pdf"], accept_multiple_files=True, key=f"resumes_{job['id']}_{batch}")
+up_col, n_col = st.columns([3, 1])
+with up_col:
+    files = st.file_uploader(
+        f"Upload PDF resumes for {job['title']}: select or drag in as many as you need "
+        f"(100+ at once is fine)",
+        type=["pdf"], accept_multiple_files=True, key=f"resumes_{job['id']}_{batch}")
+with n_col:
+    top_n_key = f"top_n_{job['id']}"
+    st.number_input(
+        "Shortlist top N", min_value=1, max_value=500, value=int(job["top_n"]), step=1,
+        key=top_n_key, on_change=_set_top_n, args=(job["id"], top_n_key),
+        help="How many of the highest-scoring candidates are marked Shortlisted for HR review. "
+             "Changing it re-ranks existing candidates straight away; candidates HR has "
+             "already approved or rejected keep their status.")
 if files:
     size_mb = sum(f.size for f in files) / 1_048_576
-    st.caption(f"**{len(files)}** resume(s) selected · {size_mb:.1f} MB")
+    st.caption(f"**{len(files)}** resume(s) selected · {size_mb:.1f} MB · "
+               f"the top **{job['top_n']}** will be shortlisted")
 
 if st.button(f"Extract, score and rank {len(files) if files else ''} resume(s)".replace("  ", " "),
              type="primary", disabled=not files, icon=":material/auto_awesome:"):

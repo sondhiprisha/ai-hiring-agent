@@ -119,9 +119,70 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 
 
 def setup_page(title: str, icon: str):
-    """Call first on every page: page config and theme CSS."""
+    """Call first on every page: page config, theme CSS, and the result of the last action."""
     st.set_page_config(page_title=f"{title} · AI Hiring Agent", page_icon=icon, layout="wide")
     st.markdown(_CSS, unsafe_allow_html=True)
+    flash = st.session_state.pop("flash", None)
+    if flash:
+        st.toast(flash, icon=":material/check_circle:")
+
+
+def run_step(fn, *args, **kwargs):
+    """Run a LangGraph workflow action (core.workflow.*). On success, remember its
+    message and rerun the page; on failure, show the error and keep the page."""
+    from core import workflow
+
+    try:
+        with st.spinner("Working..."):
+            msg = fn(*args, **kwargs)
+    except workflow.WorkflowError as exc:
+        st.error(str(exc))
+        return
+    except Exception as exc:
+        st.error(f"Something went wrong: {exc}")
+        return
+    st.session_state["flash"] = msg or "Done."
+    st.rerun()
+
+
+_HUMAN_STEPS = {"hr_review", "schedule_interview", "interview_outcome", "prepare_offer",
+                "send_offer"}
+
+
+def graph_dot(compiled) -> str:
+    """Graphviz DOT for a compiled LangGraph, drawn from the graph itself.
+    Purple = automatic step, amber = pauses for HR (interrupt), dashed = conditional edge."""
+    g = compiled.get_graph()
+    lines = ['digraph G {', 'rankdir=TB; bgcolor="transparent"; nodesep=0.35; ranksep=0.35;',
+             'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, '
+             'color="#C7C9F5", fillcolor="#EEF0FF", fontcolor="#1E2333"];',
+             'edge [color="#98A2B3", arrowsize=0.7, fontname="Helvetica", fontsize=9];']
+    for node_id in g.nodes:
+        if node_id in ("__start__", "__end__"):
+            label = "START" if node_id == "__start__" else "END"
+            lines.append(f'"{node_id}" [label="{label}", shape=oval, fillcolor="#1E2333", '
+                         f'fontcolor="white", color="#1E2333"];')
+        elif node_id in _HUMAN_STEPS:
+            lines.append(f'"{node_id}" [label="{node_id}\\n(waits for HR)", fillcolor="#FEF0C7", '
+                         f'color="#F79009"];')
+        else:
+            lines.append(f'"{node_id}" [label="{node_id}"];')
+    for e in g.edges:
+        style = ' [style=dashed]' if e.conditional else ''
+        lines.append(f'"{e.source}" -> "{e.target}"{style};')
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def workflow_history(cid: int):
+    """Collapsible audit trail of the candidate's LangGraph workflow."""
+    from core import workflow
+
+    steps = workflow.history(cid)
+    if steps:
+        with st.expander(f"Workflow history ({len(steps)} steps)", icon=":material/timeline:"):
+            for s in steps:
+                st.caption(s)
 
 
 def card(key: str):

@@ -1,7 +1,7 @@
-"""Step 5: HR approves or rejects (stored in MySQL)."""
+"""Step 5: HR approves or rejects. Each decision resumes the candidate's LangGraph workflow."""
 import streamlit as st
 
-from core import db, ui
+from core import db, ui, workflow
 
 ui.setup_page("HR Review", "✅")
 ui.page_header("HR Review", "Review each shortlisted candidate and approve or reject them.",
@@ -34,18 +34,17 @@ for c in pending:
         note = st.text_input("Note (optional)", key=f"note_{c['id']}",
                              placeholder="Why approve or reject? Visible to the team.")
         a, r, _ = st.columns([1, 1, 4])
+        # Each button resumes this candidate's LangGraph workflow, paused at hr_review.
         if a.button("Approve", key=f"ap_{c['id']}", type="primary", icon=":material/check:",
                     width="stretch"):
-            db.update_candidate_status(c["id"], "approved", note or None)
-            st.rerun()
+            ui.run_step(workflow.hr_decision, c["id"], "approved", note or None)
         if r.button("Reject", key=f"rj_{c['id']}", icon=":material/close:", width="stretch"):
-            db.update_candidate_status(c["id"], "rejected", note or None)
-            st.rerun()
+            ui.run_step(workflow.hr_decision, c["id"], "rejected", note or None)
 
 ui.section("Decided", len(decided))
 for c in decided:
     with st.expander(ui.candidate_header(c)):
         ui.candidate_card(c)
+        ui.workflow_history(c["id"])
         if st.button("Undo decision", key=f"undo_{c['id']}", icon=":material/undo:"):
-            db.update_candidate_status(c["id"], "shortlisted")
-            st.rerun()
+            ui.run_step(workflow.reset, c["id"], "shortlisted")

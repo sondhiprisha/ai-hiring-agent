@@ -1,93 +1,86 @@
 """
-Thin LLM client. Supports two providers, chosen by LLM_PROVIDER in .env:
+LLM layer, built on LangChain.
 
-- claude:   official Anthropic SDK (`anthropic`).
-- deepseek: DeepSeek's OpenAI-compatible API via the `openai` SDK.
+- `get_chat_model()` returns a LangChain chat model for the provider chosen by
+  LLM_PROVIDER in .env (Claude via langchain-anthropic, DeepSeek via
+  langchain-deepseek). Nothing else in the app knows which provider is used.
+- `structured_chain(system_prompt, Schema)` returns a runnable chain:
 
-Model names come from .env so a model rename never needs a code change.
-Both providers expose the same `chat_json(system, user)` function.
+      prompt | model.with_structured_output(Schema)      (primary)
+        .with_fallbacks([prompt | model | text -> lenient JSON parse -> Schema])
+
+  The primary path uses the provider's native structured output
+  (Claude: method="json_schema"; DeepSeek: method="json_mode"). If that fails
+  (unsupported feature, malformed reply), the fallback asks for plain text and
+  parses JSON leniently, still validating against the same Pydantic schema.
+
+Note: Claude Sonnet 5.5 rejects forced tool use and custom temperature, so the
+Claude path deliberately avoids method="function_calling" and never sets temperature.
 """
 import json
 import re
 import threading
 
+from langchain_core.messages import SystemMessage
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import Runnable, RunnableLambda
+from pydantic import BaseModel
+
 from core import config
 
-_client = None
-_client_lock = threading.Lock()  # resumes are scored from several threads at once
-
-# Appended to every system prompt for Claude so the reply is a bare JSON object.
-_JSON_RULE = ("\n\nRespond with a single valid JSON object only: no markdown fences, "
-              "no text before or after it.")
+_lock = threading.Lock()  # resumes are scored from several threads at once
+_models: dict = {}
+_chains: dict = {}
 
 
-def get_client():
-    with _client_lock:
-        return _get_client_locked()
+def get_chat_model(temperature: float = 0.0):
+    """LangChain chat model for the configured provider (cached)."""
+    if config.OFFLINE_MODE:
+        raise RuntimeError(f"{config.LLM_KEY_NAME} is not set (offline mode).")
+    key = (config.LLM_PROVIDER, temperature)
+    with _lock:
+        if key not in _models:
+            if config.LLM_PROVIDER == "claude":
+                from langchain_anthropic import ChatAnthropic
+
+                _models[key] = ChatAnthropic(model=config.CLAUDE_MODEL,
+                                             api_key=config.ANTHROPIC_API_KEY,
+                                             max_tokens=16000, timeout=180, max_retries=3)
+            else:
+                from langchain_deepseek import ChatDeepSeek
+
+                _models[key] = ChatDeepSeek(model=config.DEEPSEEK_MODEL,
+                                            api_key=config.DEEPSEEK_API_KEY,
+                                            api_base=config.DEEPSEEK_BASE_URL,
+                                            temperature=temperature, timeout=90, max_retries=3,
+                                            extra_body={"thinking": {"type": "disabled"}})
+        return _models[key]
 
 
-def _get_client_locked():
-    global _client
-    if _client is None:
-        if config.OFFLINE_MODE:
-            raise RuntimeError(f"{config.LLM_KEY_NAME} is not set (offline mode).")
-        if config.LLM_PROVIDER == "claude":
-            import anthropic
-            _client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY, timeout=180.0)
-        else:
-            from openai import OpenAI
-            _client = OpenAI(api_key=config.DEEPSEEK_API_KEY,
-                             base_url=config.DEEPSEEK_BASE_URL, timeout=90.0)
-    return _client
-
-
-def chat_json(system: str, user: str, temperature: float = 0.0) -> dict:
-    """Ask the model for a JSON object and return it parsed.
-
-    `temperature` is used for DeepSeek only. Current Claude models reject
-    non-default sampling settings, so Claude requests leave it out."""
-    if config.LLM_PROVIDER == "claude":
-        return _claude_json(system, user)
-    return _deepseek_json(system, user, temperature)
-
-
-def _claude_json(system: str, user: str) -> dict:
-    client = get_client()
-    # Server-side fallbacks: if the model declines on safety grounds, the API
-    # retries the same request on a suitable fallback model inside this call.
-    resp = client.beta.messages.create(
-        model=config.CLAUDE_MODEL,
-        max_tokens=16000,
-        system=system + _JSON_RULE,
-        messages=[{"role": "user", "content": user}],
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    )
-    if resp.stop_reason == "refusal":
-        raise RuntimeError("Claude declined this request.")
-    if resp.stop_reason == "max_tokens":
-        raise RuntimeError("Claude's reply was cut off (max_tokens reached).")
-    text = "".join(b.text for b in resp.content if b.type == "text")
-    return parse_json(text)
-
-
-def _deepseek_json(system: str, user: str, temperature: float) -> dict:
-    from openai import BadRequestError
-
-    client = get_client()
-    kwargs = dict(
-        model=config.DEEPSEEK_MODEL,
-        messages=[{"role": "system", "content": system},
-                  {"role": "user", "content": user}],
-        temperature=temperature,
-        extra_body={"thinking": {"type": "disabled"}},
-    )
+def structured_chain(system_prompt: str, schema: type[BaseModel],
+                     temperature: float = 0.0) -> Runnable:
+    """Chain that takes {"input": str} and returns a validated `schema` instance."""
+    key = (config.LLM_PROVIDER, system_prompt, schema, temperature)
+    with _lock:
+        if key in _chains:
+            return _chains[key]
+    model = get_chat_model(temperature)
+    # SystemMessage (not a template string) so the JSON braces in the prompt aren't
+    # treated as template variables.
+    prompt = ChatPromptTemplate.from_messages([SystemMessage(content=system_prompt),
+                                               ("human", "{input}")])
+    method = "json_schema" if config.LLM_PROVIDER == "claude" else "json_mode"
+    fallback = (prompt | model | StrOutputParser()
+                | RunnableLambda(lambda text: schema.model_validate(parse_json(text))))
     try:
-        resp = client.chat.completions.create(response_format={"type": "json_object"}, **kwargs)
-    except BadRequestError:
-        # Older/other models may not accept JSON mode; fall back to plain text.
-        resp = client.chat.completions.create(**kwargs)
-    return parse_json(resp.choices[0].message.content or "")
+        primary = prompt | model.with_structured_output(schema, method=method)
+        chain = primary.with_fallbacks([fallback])
+    except (NotImplementedError, ValueError):  # model without native structured output
+        chain = fallback
+    with _lock:
+        _chains[key] = chain
+    return chain
 
 
 def parse_json(text: str) -> dict:

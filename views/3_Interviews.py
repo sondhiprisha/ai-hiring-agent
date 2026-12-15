@@ -1,9 +1,10 @@
-"""Steps 6-7: Schedule interviews, then generate interview questions (DeepSeek)."""
+"""Steps 6-7: schedule interviews, AI interview questions, outcome.
+Every action resumes the candidate's LangGraph workflow (core/workflow.py)."""
 from datetime import date, datetime, time, timedelta
 
 import streamlit as st
 
-from core import db, questions, scheduler, ui
+from core import db, ui, workflow
 
 ui.setup_page("Interviews", "📅")
 ui.page_header("Interviews",
@@ -39,14 +40,10 @@ for c in approved:
                 if not loc or not interviewer:
                     st.error("Fill in the link/address and the interviewer.")
                 else:
-                    try:
-                        _, msg = scheduler.schedule_interview(
-                            c, job, datetime.combine(d, t), int(dur), mode, loc, interviewer,
-                            send_invite=send and bool(c.get("email")))
-                        st.success(msg)
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(f"Scheduling failed: {exc}")
+                    # resumes the workflow at schedule_interview; the graph then
+                    # generates tailored interview questions automatically
+                    ui.run_step(workflow.schedule, c["id"], datetime.combine(d, t), int(dur),
+                                mode, loc, interviewer, send and bool(c.get("email")))
 
 # ---------------- Step 7: questions + outcome ----------------
 scheduled = db.list_candidates(job["id"], ["interview_scheduled"])
@@ -68,13 +65,8 @@ for c in scheduled:
             qs = iv.get("questions") or []
             label = "Regenerate questions" if qs else "Generate interview questions"
             if st.button(label, key=f"q_{c['id']}", icon=":material/auto_awesome:"):
-                with st.spinner("Generating questions..."):
-                    try:
-                        qs = questions.generate_questions(job["description"], c)
-                        db.update_interview_questions(iv["id"], qs)
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(f"Question generation failed: {exc}")
+                # loops the graph back from interview_outcome to generate_questions
+                ui.run_step(workflow.regenerate_questions, c["id"])
             if qs:
                 with st.expander(f"Interview questions ({len(qs)})", expanded=True,
                                  icon=":material/quiz:"):
@@ -86,13 +78,12 @@ for c in scheduled:
                                       f"{q.get('what_to_look_for', '')}" for i, q in enumerate(qs, 1))
                     st.download_button("Download questions (.txt)", txt, icon=":material/download:",
                                        file_name=f"questions_{c['id']}.txt", key=f"dl_{c['id']}")
+        ui.workflow_history(c["id"])
         st.divider()
         note = st.text_input("Interview feedback", key=f"fb_{c['id']}")
         s, n, _ = st.columns([1, 1, 4])
         if s.button("Selected", key=f"sel_{c['id']}", type="primary", icon=":material/emoji_events:",
                     width="stretch"):
-            db.update_candidate_status(c["id"], "selected", note or None)
-            st.rerun()
+            ui.run_step(workflow.interview_outcome, c["id"], "selected", note or None)
         if n.button("Not selected", key=f"ns_{c['id']}", icon=":material/close:", width="stretch"):
-            db.update_candidate_status(c["id"], "not_selected", note or None)
-            st.rerun()
+            ui.run_step(workflow.interview_outcome, c["id"], "not_selected", note or None)

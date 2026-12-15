@@ -71,6 +71,10 @@ MAX_RESUME_CHARS = int(_get("MAX_RESUME_CHARS", "12000"))
 # Lower it if the AI provider returns rate-limit errors.
 SCORING_WORKERS = max(1, int(_get("SCORING_WORKERS", "8")))
 
+# ---------- LangGraph ----------
+# Where each candidate's hiring workflow (paused at HR steps) is saved between runs.
+CHECKPOINT_PATH = BASE_DIR / _get("CHECKPOINT_PATH", "data/workflows.db")
+
 # ---------- Folders ----------
 DATA_DIR = BASE_DIR / "data"
 UPLOAD_DIR = DATA_DIR / "uploads"

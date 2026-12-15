@@ -1,11 +1,12 @@
-"""Step 8: Generate offer letter (PDF) and send it (SMTP)."""
+"""Step 8: generate the offer letter (PDF), review, send (SMTP).
+Actions resume the candidate's LangGraph workflow (prepare_offer / send_offer)."""
 from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from core import config, db, mailer, offer_letter, ui
+from core import config, db, ui, workflow
 
 ui.setup_page("Offer Letters", "✉️")
 ui.page_header("Offer Letters",
@@ -23,49 +24,42 @@ if not selected:
     ui.empty_state("No selected candidates yet. Mark candidates as Selected on the Interviews page.")
 
 for c in selected:
+    step = workflow.current_step(c["id"])  # prepare_offer or send_offer
+    offer = db.get_offer(c["id"]) if step == "send_offer" else None
     with ui.card(f"offer_{c['id']}"):
         ui.candidate_card(c)
         with st.form(f"offer_{c['id']}"):
             col1, col2 = st.columns(2)
-            position = col1.text_input("Position", value=job["title"])
-            ctc = col2.text_input("Annual CTC", placeholder="e.g. INR 8,00,000")
-            joining = col1.date_input("Joining date", value=date.today() + timedelta(days=30))
+            position = col1.text_input("Position", value=(offer or {}).get("position") or job["title"])
+            ctc = col2.text_input("Annual CTC", value=(offer or {}).get("annual_ctc") or "",
+                                  placeholder="e.g. INR 8,00,000")
+            joining = col1.date_input("Joining date", value=(offer or {}).get("joining_date")
+                                      or date.today() + timedelta(days=30))
             accept_by = col2.date_input("Accept by", value=date.today() + timedelta(days=7))
             reporting = col1.text_input("Reports to", value="Engineering Manager")
             location = col2.text_input("Work location", value=config.COMPANY_ADDRESS)
-            if st.form_submit_button("Generate offer letter PDF", type="primary",
+            label = "Revise and regenerate PDF" if offer else "Generate offer letter PDF"
+            if st.form_submit_button(label, type="secondary" if offer else "primary",
                                      icon=":material/picture_as_pdf:"):
                 if not ctc.strip():
                     st.error("Enter the CTC. The letter never guesses salary.")
                 else:
-                    path = offer_letter.generate_offer_pdf(c, position, ctc, joining, reporting,
-                                                           location, accept_by)
-                    db.create_offer(c["id"], position, ctc, joining, path)
-                    st.session_state[f"accept_by_{c['id']}"] = accept_by
-                    st.success(f"Generated {path.name}. Review it, then send.")
+                    # first offer: resumes prepare_offer; revision: loops send_offer -> prepare_offer
+                    ui.run_step(workflow.prepare_offer, c["id"], position, ctc.strip(), joining,
+                                accept_by, reporting, location)
 
-        offer = db.get_offer(c["id"])
         if offer and offer.get("pdf_path") and Path(offer["pdf_path"]).exists():
             pdf_bytes = Path(offer["pdf_path"]).read_bytes()
-            st.download_button("Download / review PDF", pdf_bytes, icon=":material/download:",
+            d1, d2, _ = st.columns([1.2, 1.6, 2])
+            d1.download_button("Download / review PDF", pdf_bytes, icon=":material/download:",
                                file_name=Path(offer["pdf_path"]).name, mime="application/pdf",
-                               key=f"dl_{c['id']}")
+                               key=f"dl_{c['id']}", width="stretch")
             if not c.get("email"):
                 st.error("No email on file for this candidate.")
-            elif st.button(f"Send offer to {c['email']}", key=f"send_{c['id']}", type="primary",
-                           icon=":material/send:"):
-                accept_by = st.session_state.get(f"accept_by_{c['id']}",
-                                                 date.today() + timedelta(days=7))
-                try:
-                    msg = mailer.send_email(
-                        c["email"], f"Offer of employment - {offer['position']} | {config.COMPANY_NAME}",
-                        offer_letter.offer_email_body(c["name"], offer["position"], accept_by),
-                        [(Path(offer["pdf_path"]).name, pdf_bytes, "application/pdf")])
-                    db.mark_offer_sent(offer["id"], c["id"])
-                    st.success(msg)
-                    st.rerun()
-                except Exception as exc:
-                    st.error(f"Sending failed: {exc}")
+            elif d2.button(f"Send offer to {c['email']}", key=f"send_{c['id']}", type="primary",
+                           icon=":material/send:", width="stretch"):
+                ui.run_step(workflow.send_offer, c["id"])
+        ui.workflow_history(c["id"])
 
 offered = db.list_candidates(job["id"], ["offered"])
 ui.section("Offers sent", len(offered))

@@ -54,3 +54,19 @@ for col, (num, title, desc, page) in zip(cols, stages):
         st.markdown(f'<div class="ha-stage"><div class="num">{num}</div><div class="t">{title}</div>'
                     f'<div class="d">{desc}</div></div>', unsafe_allow_html=True)
         st.page_link(page, label=f"Open {title}", icon=":material/arrow_forward:")
+
+# ---------------- The AI workflow (drawn from the real LangGraph graphs) ----------------
+ui.section("AI workflow (LangGraph)")
+st.caption("Generated from the compiled graphs in core/graphs/. Purple steps run automatically; "
+           "amber steps pause the workflow until HR acts. Dashed arrows are decisions.")
+from core import workflow  # noqa: E402
+from core.graphs.screening import screening_graph  # noqa: E402
+
+t1, t2 = st.tabs(["Screening (per upload batch)", "Hiring (per candidate)"])
+with t1:
+    st.graphviz_chart(ui.graph_dot(screening_graph))
+    st.caption("analyse_resume runs once per resume, in parallel (fan-out with LangGraph Send).")
+with t2:
+    st.graphviz_chart(ui.graph_dot(workflow.get_graph()))
+    st.caption("Each candidate has its own saved workflow thread, so a paused step survives "
+               "closing the browser or restarting the app.")
