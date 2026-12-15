@@ -1,0 +1,14 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+data/uploads/*
+data/offer_letters/*
+data/outbox/*
+!data/**/.gitkeep
+
+# Local SQLite database
+data/*.db
+data/*.db-journal

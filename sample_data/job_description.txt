@@ -1,0 +1,25 @@
+Senior Python Backend Developer - Bengaluru (Hybrid)
+
+About the role
+We are looking for a Senior Python Backend Developer to design, build and scale the APIs
+behind our hiring and payroll products, used by 2,000+ companies.
+
+Responsibilities
+- Design and build REST API services in Python using Django and FastAPI.
+- Model data in PostgreSQL and use Redis for caching and background queues.
+- Containerise services with Docker and deploy them on AWS (ECS, RDS, S3).
+- Write unit testing suites and maintain CI/CD pipelines with Git-based workflows.
+- Review code, mentor junior developers and work in an Agile team.
+- Troubleshoot production issues on Linux servers.
+
+Requirements
+- 4+ years of professional backend development with Python.
+- Strong Django or FastAPI experience; solid SQL and PostgreSQL skills.
+- Hands-on with Docker, AWS, Redis, Git and Linux.
+- Experience with unit testing and CI/CD.
+
+Nice to have
+- Kubernetes, Celery/Airflow, GraphQL.
+- Exposure to machine learning or LLM-based features.
+
+Compensation: INR 18-30 LPA based on experience.
